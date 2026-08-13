@@ -1,1005 +1,259 @@
 <!DOCTYPE html>
 <html lang="vi">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-
-    <title>Gomoku</title>
-
-    <style>
-      * {
-        box-sizing: border-box;
-      }
-
-      :root {
-        --panel: #191c23;
-        --panel-light: #20242d;
-        --border: #2b303a;
-
-        --text: #f2f4f7;
-        --muted: #8d95a3;
-
-        --accent: #718cff;
-        --accent-hover: #8199ff;
-
-        --board: #d9a85c;
-        --board-line: rgba(67, 45, 20, 0.58);
-      }
-
-      html,
-      body {
-        width: 100%;
-        height: 100%;
-        margin: 0;
-      }
-
-      body {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-
-        min-height: 100vh;
-        padding: 12px;
-
-        overflow: hidden;
-
-        background: radial-gradient(circle at top, #242a37 0%, #111318 55%);
-
-        color: var(--text);
-
-        font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI',
-          sans-serif;
-      }
-
-      /* ========================================
-       GAME
-       ======================================== */
-
-      .game {
-        width: min(100%, calc(100vh - 135px), 650px);
-        max-height: calc(100vh - 24px);
-      }
-
-      .board-panel {
-        width: 100%;
-        padding: 14px;
-
-        border: 1px solid var(--border);
-        border-radius: 16px;
-
-        background: rgba(25, 28, 35, 0.95);
-
-        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
-      }
-
-      /* ========================================
-       HEADER
-       ======================================== */
-
-      .game-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-
-        height: 38px;
-        margin-bottom: 10px;
-      }
-
-      .title {
-        display: flex;
-        align-items: center;
-        gap: 9px;
-      }
-
-      .title h1 {
-        margin: 0;
-
-        font-size: 20px;
-        font-weight: 700;
-      }
-
-      .badge {
-        padding: 4px 8px;
-
-        border-radius: 6px;
-
-        background: rgba(113, 140, 255, 0.14);
-        color: #9badff;
-
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.5px;
-        text-transform: uppercase;
-      }
-
-      /* ========================================
-       TURN / TIMER / SETTINGS
-       ======================================== */
-
-      .turn-info {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-
-      .turn {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-
-        color: var(--muted);
-
-        font-size: 12px;
-      }
-
-      .turn-stone {
-        width: 13px;
-        height: 13px;
-
-        border-radius: 50%;
-
-        background: radial-gradient(
-          circle at 32% 27%,
-          #666 0%,
-          #303030 20%,
-          #111 70%
-        );
-
-        box-shadow: inset -2px -2px 3px rgba(0, 0, 0, 0.5),
-          1px 1px 3px rgba(0, 0, 0, 0.4);
-      }
-
-      .timer {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-
-        min-width: 52px;
-        padding: 5px 7px;
-
-        border: 1px solid rgba(113, 140, 255, 0.28);
-        border-radius: 7px;
-
-        background: rgba(113, 140, 255, 0.1);
-        color: #b9c5ff;
-
-        font-variant-numeric: tabular-nums;
-        font-size: 12px;
-        font-weight: 700;
-      }
-
-      .timer.warning {
-        border-color: rgba(255, 100, 100, 0.4);
-
-        background: rgba(255, 100, 100, 0.1);
-        color: #ff7474;
-      }
-
-      /* Same visual style as Create Game */
-
-      .settings-button {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-
-        width: 32px;
-        height: 32px;
-
-        padding: 0;
-
-        border: 0;
-        border-radius: 8px;
-
-        background: var(--accent);
-        color: #fff;
-
-        cursor: pointer;
-
-        font-size: 17px;
-
-        box-shadow: 0 3px 10px rgba(66, 91, 180, 0.22);
-
-        transition: background 0.15s ease, transform 0.15s ease;
-      }
-
-      .settings-button:hover {
-        background: var(--accent-hover);
-
-        transform: translateY(-1px);
-      }
-
-      .settings-button:active {
-        transform: translateY(0);
-      }
-
-      /* ========================================
-       BOARD
-       ======================================== */
-
-      .board-wrap {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-
-        width: 100%;
-
-        max-height: calc(100vh - 165px);
-
-        border-radius: 12px;
-
-        background: #0e1014;
-      }
-
-      .board {
-        width: min(100%, calc(100vh - 165px), 650px);
-
-        aspect-ratio: 1;
-
-        flex-shrink: 1;
-      }
-
-      .board svg {
-        display: block;
-
-        width: 100%;
-        height: 100%;
-
-        border-radius: 5px;
-
-        background: var(--board);
-
-        box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3);
-      }
-
-      /* ========================================
-       BOARD LINES
-       ======================================== */
-
-      .board-line {
-        stroke: var(--board-line);
-
-        /*
-       * Thinner than previous version.
-       */
-        stroke-width: 0.25;
-
-        shape-rendering: geometricPrecision;
-      }
-
-      /* ========================================
-       STONES
-       ======================================== */
-
-      .stone {
-        pointer-events: none;
-      }
-
-      .stone-black {
-        fill: url(#blackStone);
-
-        stroke: rgba(0, 0, 0, 0.55);
-        stroke-width: 0.45;
-      }
-
-      .stone-white {
-        fill: url(#whiteStone);
-
-        stroke: rgba(90, 90, 90, 0.4);
-        stroke-width: 0.45;
-      }
-
-      .last-move {
-        fill: #ffcf5a;
-      }
-
-      .stone-black,
-      .stone-white {
-        stroke-width: 0.4;
-      }
-
-      /* ========================================
-       PLAYERS
-       ======================================== */
-
-      .players {
-        display: grid;
-
-        grid-template-columns: 1fr 1fr;
-
-        gap: 8px;
-
-        margin-top: 10px;
-      }
-
-      .player {
-        display: flex;
-        align-items: center;
-        gap: 9px;
-
-        min-width: 0;
-
-        padding: 8px 10px;
-
-        border: 1px solid transparent;
-        border-radius: 9px;
-
-        background: var(--panel-light);
-      }
-
-      .player.active {
-        border-color: rgba(113, 140, 255, 0.4);
-
-        background: rgba(113, 140, 255, 0.08);
-      }
-
-      .avatar {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-
-        width: 30px;
-        height: 30px;
-
-        flex-shrink: 0;
-
-        border-radius: 50%;
-
-        background: #303641;
-        color: #cdd3dd;
-
-        font-size: 11px;
-        font-weight: 700;
-      }
-
-      .player-info {
-        flex: 1;
-        min-width: 0;
-      }
-
-      .player-name {
-        overflow: hidden;
-
-        margin-bottom: 2px;
-
-        text-overflow: ellipsis;
-        white-space: nowrap;
-
-        font-size: 12px;
-        font-weight: 600;
-      }
-
-      .player-role {
-        color: var(--muted);
-        font-size: 10px;
-      }
-
-      .mini-stone {
-        width: 14px;
-        height: 14px;
-
-        flex-shrink: 0;
-
-        border-radius: 50%;
-      }
-
-      .mini-stone.black {
-        background: radial-gradient(
-          circle at 32% 27%,
-          #666 0%,
-          #303030 20%,
-          #111 70%
-        );
-
-        box-shadow: inset -1px -1px 2px #000;
-      }
-
-      .mini-stone.white {
-        background: radial-gradient(
-          circle at 32% 27%,
-          #fff 0%,
-          #eee 50%,
-          #ccc 100%
-        );
-
-        box-shadow: inset -1px -1px 2px #999;
-      }
-
-      /* ========================================
-       MODAL
-       ======================================== */
-
-      .modal-overlay {
-        position: fixed;
-        z-index: 100;
-
-        inset: 0;
-
-        display: flex;
-        align-items: center;
-        justify-content: center;
-
-        padding: 20px;
-
-        background: rgba(0, 0, 0, 0.62);
-
-        backdrop-filter: blur(5px);
-
-        opacity: 0;
-        visibility: hidden;
-
-        transition: opacity 0.18s ease, visibility 0.18s ease;
-      }
-
-      .modal-overlay.open {
-        opacity: 1;
-        visibility: visible;
-      }
-
-      .modal {
-        width: min(400px, 100%);
-
-        padding: 22px;
-
-        border: 1px solid var(--border);
-        border-radius: 16px;
-
-        background: #191c23;
-
-        box-shadow: 0 25px 80px rgba(0, 0, 0, 0.55);
-
-        transform: translateY(8px) scale(0.98);
-
-        transition: transform 0.18s ease;
-      }
-
-      .modal-overlay.open .modal {
-        transform: translateY(0) scale(1);
-      }
-
-      .modal-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-
-        margin-bottom: 20px;
-      }
-
-      .modal-title {
-        margin: 0;
-
-        font-size: 18px;
-        font-weight: 700;
-      }
-
-      .close-button {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-
-        width: 30px;
-        height: 30px;
-
-        padding: 0;
-
-        border: 0;
-        border-radius: 7px;
-
-        background: transparent;
-        color: var(--muted);
-
-        cursor: pointer;
-
-        font-size: 20px;
-      }
-
-      .close-button:hover {
-        background: var(--panel-light);
-        color: var(--text);
-      }
-
-      .setting-group {
-        margin-bottom: 18px;
-      }
-
-      .setting-label {
-        display: block;
-
-        margin-bottom: 8px;
-
-        color: var(--muted);
-
-        font-size: 12px;
-        font-weight: 600;
-      }
-
-      .options {
-        display: grid;
-
-        grid-template-columns: repeat(3, 1fr);
-
-        gap: 8px;
-      }
-
-      .option {
-        padding: 10px;
-
-        border: 1px solid var(--border);
-        border-radius: 9px;
-
-        background: var(--panel-light);
-        color: var(--muted);
-
-        cursor: pointer;
-
-        text-align: center;
-
-        font-size: 12px;
-        font-weight: 600;
-      }
-
-      .option.selected {
-        border-color: var(--accent);
-
-        background: rgba(113, 140, 255, 0.12);
-        color: #b7c2ff;
-      }
-
-      .modal-actions {
-        display: flex;
-        gap: 8px;
-
-        margin-top: 22px;
-      }
-
-      .modal-actions button {
-        flex: 1;
-
-        padding: 11px;
-
-        border: 0;
-        border-radius: 9px;
-
-        background: var(--panel-light);
-        color: var(--text);
-
-        cursor: pointer;
-
-        font: inherit;
-        font-size: 12px;
-        font-weight: 600;
-      }
-
-      .modal-actions button.primary {
-        background: var(--accent);
-        color: #fff;
-      }
-
-      .modal-actions button.primary:hover {
-        background: var(--accent-hover);
-      }
-
-      /* ========================================
-       MOBILE
-       ======================================== */
-
-      @media (max-width: 520px) {
-        body {
-          padding: 6px;
-        }
-
-        .board-panel {
-          padding: 9px;
-
-          border-radius: 13px;
-        }
-
-        .game-header {
-          height: 34px;
-          margin-bottom: 7px;
-        }
-
-        .title h1 {
-          font-size: 18px;
-        }
-
-        .badge {
-          display: none;
-        }
-
-        .turn {
-          font-size: 10px;
-        }
-
-        .timer {
-          min-width: 46px;
-
-          padding: 4px 6px;
-
-          font-size: 11px;
-        }
-
-        .settings-button {
-          width: 30px;
-          height: 30px;
-
-          font-size: 15px;
-        }
-
-        .board-wrap {
-          max-height: calc(100vh - 135px);
-
-          padding: 4px;
-        }
-
-        .board {
-          width: min(100%, calc(100vh - 145px));
-        }
-
-        .players {
-          gap: 6px;
-        }
-
-        .player {
-          padding: 7px;
-        }
-
-        .player-role {
-          font-size: 9px;
-        }
-      }
-
-      @media (max-width: 380px) {
-        .player-role {
-          display: none;
-        }
-
-        .player-name {
-          margin: 0;
-        }
-      }
-    </style>
-  </head>
-
-  <body>
-    <main class="game">
-      <section class="board-panel">
-        <!-- ====================================
-         HEADER
-         ==================================== -->
-
-        <header class="game-header">
-          <div class="title">
-            <h1>
-              Gomoku
-            </h1>
-
-            <span class="badge">
+<head>
+  <meta charset="UTF-8" />
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+  />
+
+  <title>Gomoku</title>
+
+  <link
+    rel="stylesheet"
+    href="./style.css"
+  />
+</head>
+
+<body>
+<main class="game">
+  <section class="board-panel">
+    <!-- ================================
+     HEADER
+     ================================= -->
+
+    <header class="game-header">
+      <div class="title">
+        <h1>Gomoku</h1>
+
+        <span
+          class="badge"
+          id="board-size-badge"
+        >
               15 × 15
             </span>
-          </div>
+      </div>
 
-          <div class="turn-info">
-            <div class="turn">
-              <span class="turn-stone"></span>
+      <div class="turn-info">
+        <div class="turn">
+              <span
+                class="turn-stone"
+                id="turn-stone"
+              ></span>
 
-              <span>
+          <span id="turn-text">
                 Black's turn
               </span>
-            </div>
-
-            <div class="timer">
-              00:30
-            </div>
-
-            <button
-              class="settings-button"
-              type="button"
-              aria-label="Settings"
-              title="Settings"
-              onclick="
-              document
-                .querySelector('.modal-overlay')
-                .classList.add('open')
-            "
-            >
-              ⚙
-            </button>
-          </div>
-        </header>
-
-        <!-- ====================================
-         BOARD
-
-         16 × 16 lines
-         = 15 × 15 square cells
-
-         Cell size:
-           93.334 / 15
-           = 6.222...
-
-         Cell centers:
-           x = 6.444, 12.666, ...
-           y = 6.444, 12.666, ...
-         ==================================== -->
-
-        <div class="board-wrap">
-          <div class="board">
-            <svg
-              viewBox="0 0 100 100"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-label="Gomoku board"
-            >
-              <defs>
-                <radialGradient id="blackStone" cx="32%" cy="27%" r="72%">
-                  <stop offset="0%" stop-color="#666" />
-
-                  <stop offset="18%" stop-color="#303030" />
-
-                  <stop offset="65%" stop-color="#111" />
-
-                  <stop offset="100%" stop-color="#050505" />
-                </radialGradient>
-
-                <radialGradient id="whiteStone" cx="32%" cy="27%" r="72%">
-                  <stop offset="0%" stop-color="#fff" />
-
-                  <stop offset="35%" stop-color="#f4f4f4" />
-
-                  <stop offset="100%" stop-color="#d0d0d0" />
-                </radialGradient>
-              </defs>
-
-              <!-- =================================
-               BOARD BACKGROUND
-               ================================= -->
-
-              <rect
-                x="3.333"
-                y="3.333"
-                width="93.334"
-                height="93.334"
-                fill="#d9a85c"
-              />
-
-              <!-- =================================
-               16 × 16 LINES
-
-               These form exactly 15 × 15 cells.
-               ================================= -->
-
-              <g class="board-line">
-                <!-- Vertical -->
-
-                <line x1="3.333" y1="3.333" x2="3.333" y2="96.667" />
-
-                <line x1="9.555" y1="3.333" x2="9.555" y2="96.667" />
-
-                <line x1="15.777" y1="3.333" x2="15.777" y2="96.667" />
-
-                <line x1="22" y1="3.333" x2="22" y2="96.667" />
-
-                <line x1="28.222" y1="3.333" x2="28.222" y2="96.667" />
-
-                <line x1="34.444" y1="3.333" x2="34.444" y2="96.667" />
-
-                <line x1="40.666" y1="3.333" x2="40.666" y2="96.667" />
-
-                <line x1="46.888" y1="3.333" x2="46.888" y2="96.667" />
-
-                <line x1="53.11" y1="3.333" x2="53.11" y2="96.667" />
-
-                <line x1="59.332" y1="3.333" x2="59.332" y2="96.667" />
-
-                <line x1="65.554" y1="3.333" x2="65.554" y2="96.667" />
-
-                <line x1="71.776" y1="3.333" x2="71.776" y2="96.667" />
-
-                <line x1="78" y1="3.333" x2="78" y2="96.667" />
-
-                <line x1="84.222" y1="3.333" x2="84.222" y2="96.667" />
-
-                <line x1="90.444" y1="3.333" x2="90.444" y2="96.667" />
-
-                <line x1="96.667" y1="3.333" x2="96.667" y2="96.667" />
-
-                <!-- Horizontal -->
-
-                <line x1="3.333" y1="3.333" x2="96.667" y2="3.333" />
-
-                <line x1="3.333" y1="9.555" x2="96.667" y2="9.555" />
-
-                <line x1="3.333" y1="15.777" x2="96.667" y2="15.777" />
-
-                <line x1="3.333" y1="22" x2="96.667" y2="22" />
-
-                <line x1="3.333" y1="28.222" x2="96.667" y2="28.222" />
-
-                <line x1="3.333" y1="34.444" x2="96.667" y2="34.444" />
-
-                <line x1="3.333" y1="40.666" x2="96.667" y2="40.666" />
-
-                <line x1="3.333" y1="46.888" x2="96.667" y2="46.888" />
-
-                <line x1="3.333" y1="53.11" x2="96.667" y2="53.11" />
-
-                <line x1="3.333" y1="59.332" x2="96.667" y2="59.332" />
-
-                <line x1="3.333" y1="65.554" x2="96.667" y2="65.554" />
-
-                <line x1="3.333" y1="71.776" x2="96.667" y2="71.776" />
-
-                <line x1="3.333" y1="78" x2="96.667" y2="78" />
-
-                <line x1="3.333" y1="84.222" x2="96.667" y2="84.222" />
-
-                <line x1="3.333" y1="90.444" x2="96.667" y2="90.444" />
-
-                <line x1="3.333" y1="96.667" x2="96.667" y2="96.667" />
-              </g>
-
-              <!-- =================================
-               DEMO STONES
-
-               These are in the CENTER
-               of cells, NOT on grid lines.
-
-               Cell (7, 7):
-                 center ≈ 50, 50
-
-               Cell (7, 8):
-                 center ≈ 56.222, 50
-               ================================= -->
-
-              <!-- Black -->
-
-              <circle class="stone stone-black" cx="50" cy="50" r="2.15" />
-
-              <!-- Last move -->
-
-              <circle class="last-move" cx="50" cy="50" r="0.5" />
-
-              <!-- White -->
-
-              <circle class="stone stone-white" cx="56.222" cy="50" r="2.15" />
-            </svg>
-          </div>
         </div>
 
-        <!-- ====================================
-         PLAYERS
-         ==================================== -->
-
-        <div class="players">
-          <div class="player active">
-            <div class="avatar">
-              A
-            </div>
-
-            <div class="player-info">
-              <div class="player-name">
-                Alice
-              </div>
-
-              <div class="player-role">
-                Owner · Black
-              </div>
-            </div>
-
-            <div class="mini-stone black"></div>
-          </div>
-
-          <div class="player">
-            <div class="avatar">
-              B
-            </div>
-
-            <div class="player-info">
-              <div class="player-name">
-                Bob
-              </div>
-
-              <div class="player-role">
-                Player · White
-              </div>
-            </div>
-
-            <div class="mini-stone white"></div>
-          </div>
-        </div>
-      </section>
-    </main>
-
-    <!-- ======================================
-     SETTINGS / NEW GAME MODAL
-     ====================================== -->
-
-    <div
-      class="modal-overlay"
-      onclick="
-      if (event.target === this) {
-        this.classList.remove('open');
-      }
-    "
-    >
-      <div class="modal">
-        <div class="modal-header">
-          <h2 class="modal-title">
-            New Game
-          </h2>
-
-          <button
-            class="close-button"
-            type="button"
-            aria-label="Close"
-            onclick="
-            this.closest('.modal-overlay').classList.remove('open')
-          "
-          >
-            ×
-          </button>
+        <div
+          class="timer"
+          id="timer"
+        >
+          00:30
         </div>
 
-        <div class="setting-group">
-          <label class="setting-label">
-            Board size
-          </label>
+        <button
+          id="settings-button"
+          class="settings-button"
+          type="button"
+          aria-label="Settings"
+          title="Settings"
+        >
+          ⚙
+        </button>
+      </div>
+    </header>
 
-          <div class="options">
-            <button class="option selected">
-              15 × 15
-            </button>
+    <!-- ================================
+     BOARD
+     ================================= -->
 
-            <button class="option">
-              19 × 19
-            </button>
-
-            <button class="option">
-              20 × 20
-            </button>
-          </div>
-        </div>
-
-        <div class="setting-group">
-          <label class="setting-label">
-            Time per turn
-          </label>
-
-          <div class="options">
-            <button class="option">
-              15s
-            </button>
-
-            <button class="option selected">
-              30s
-            </button>
-
-            <button class="option">
-              60s
-            </button>
-          </div>
-        </div>
-
-        <div class="modal-actions">
-          <button
-            type="button"
-            onclick="
-            this.closest('.modal-overlay').classList.remove('open')
-          "
-          >
-            Cancel
-          </button>
-
-          <button
-            class="primary"
-            type="button"
-            onclick="
-            this.closest('.modal-overlay').classList.remove('open')
-          "
-          >
-            Create Game
-          </button>
-        </div>
+    <div class="board-wrap">
+      <div class="board">
+        <svg
+          id="game-board"
+          viewBox="0 0 100 100"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-label="Gomoku board"
+        ></svg>
       </div>
     </div>
-  </body>
+
+    <!-- ================================
+     PLAYERS
+     ================================= -->
+
+    <div class="players">
+      <!-- PLAYER 1 -->
+
+      <div
+        class="player active"
+        data-player="1"
+      >
+        <div class="avatar">
+          A
+        </div>
+
+        <div class="player-info">
+          <div class="player-name">
+            Alice
+          </div>
+
+          <div class="player-role">
+            Owner · Black
+          </div>
+        </div>
+
+        <div class="mini-stone black"></div>
+      </div>
+
+      <!-- PLAYER 2 -->
+
+      <div
+        class="player"
+        data-player="2"
+      >
+        <div class="avatar">
+          B
+        </div>
+
+        <div class="player-info">
+          <div class="player-name">
+            Bob
+          </div>
+
+          <div class="player-role">
+            Player · White
+          </div>
+        </div>
+
+        <div class="mini-stone white"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ================================
+ SETTINGS MODAL
+ ================================= -->
+
+<div
+  id="settings-modal"
+  class="modal-overlay"
+>
+  <div class="modal">
+    <div class="modal-header">
+      <h2 class="modal-title">
+        New Game
+      </h2>
+
+      <button
+        id="close-settings"
+        class="close-button"
+        type="button"
+        aria-label="Close"
+      >
+        ×
+      </button>
+    </div>
+
+    <!-- BOARD SIZE -->
+
+    <div class="setting-group">
+      <label class="setting-label">
+        Board size
+      </label>
+
+      <div
+        class="options"
+        data-setting="board-size"
+      >
+        <button
+          class="option selected"
+          type="button"
+          data-value="15"
+        >
+          15 × 15
+        </button>
+
+        <button
+          class="option"
+          type="button"
+          data-value="19"
+        >
+          19 × 19
+        </button>
+
+        <button
+          class="option"
+          type="button"
+          data-value="20"
+        >
+          20 × 20
+        </button>
+      </div>
+    </div>
+
+    <!-- TIME -->
+
+    <div class="setting-group">
+      <label class="setting-label">
+        Time per turn
+      </label>
+
+      <div
+        class="options"
+        data-setting="turn-time"
+      >
+        <button
+          class="option"
+          type="button"
+          data-value="15"
+        >
+          15s
+        </button>
+
+        <button
+          class="option selected"
+          type="button"
+          data-value="30"
+        >
+          30s
+        </button>
+
+        <button
+          class="option"
+          type="button"
+          data-value="60"
+        >
+          60s
+        </button>
+      </div>
+    </div>
+
+    <!-- ACTIONS -->
+
+    <div class="modal-actions">
+      <button
+        id="cancel-settings"
+        type="button"
+      >
+        Cancel
+      </button>
+
+      <button
+        id="create-game"
+        class="primary"
+        type="button"
+      >
+        Create Game
+      </button>
+    </div>
+  </div>
+</div>
+
+<script src="./game.js"></script>
+</body>
 </html>
