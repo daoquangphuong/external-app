@@ -49,8 +49,8 @@ You can use it as a reference to understand how the External App works.
 
 Additional documentation is available to help you build and publish your app:
 
-- **Document** – Learn how External Apps communicate with Free4Talk, use `postMessage`, and render participant profiles.
-- **How to Publish App** – Learn the hosting requirements and how to submit your app for publication.
+- **[Document](./Document.md)** – Learn how External Apps communicate with Free4Talk, use `postMessage`, and render participant profiles.
+- **[How to Publish App](./Publish.md)** – Learn the hosting requirements and how to submit your app for publication.
 
 Please read both documents before submitting your app.
 
