@@ -11,7 +11,73 @@
   </head>
 
   <body>
-    <h1>Hello</h1>
+    <div id="root">
+      <section>
+        <h3>General Info</h3>
+        <hr />
+        <div>My Info:</div>
+        <pre><code id="me"></code></pre>
+        <div>Participant List:</div>
+        <pre><code id="participantList"></code></pre>
+        <div>Display Mode:</div>
+        <pre><code id="displayMode"></code></pre>
+      </section>
+      <section>
+        <h3>Send Message to Client</h3>
+        <hr />
+        <div>Received messages</div>
+        <pre><code id="receivedMessages"></code></pre>
+        <hr />
+        <div>
+          <label for="to">Send message to:</label>
+          <input
+            id="to"
+            type="text"
+            placeholder="Enter id or list of id that separated by '|' "
+          />
+        </div>
+        <div>
+          <label for="message">Message content:</label>
+          <input
+            id="message"
+            type="text"
+            placeholder="Enter message that you want to send"
+          />
+        </div>
+        <div class="btn-group">
+          <button id="send-tcp">Send Via TCP</button>
+          <button id="send-udp">Send Via UDP</button>
+        </div>
+        <div>
+          <div id="send-error" class="error"></div>
+          <div id="send-success" class="success"></div>
+        </div>
+      </section>
+
+      <section>
+        <h3>Render Client Profile</h3>
+        <hr />
+        <div>
+          <label for="id">Client id:</label>
+          <input id="id" type="text" placeholder="Enter id" />
+        </div>
+        <hr />
+        <div>
+          Client Name:
+          <div id="name"></div>
+        </div>
+        <hr />
+        <div>
+          Client Avatar:
+          <div id="avatar"></div>
+        </div>
+        <div class="btn-group">
+          <button id="render-name">Render Name</button>
+          <button id="render-avatar">Render Avatar</button>
+        </div>
+      </section>
+    </div>
+    <script src="../_/free4talk.js"></script>
     <script src="./assets/main.js"></script>
   </body>
 </html>
