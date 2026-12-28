@@ -11,7 +11,7 @@ window.Free4Talk = function Free4Talk() {
   const isDEV = window.location.href.indexOf('http://localhost:3456/') === 0;
   const PARENT_ORIGIN = isDEV
     ? 'http://localhost:6969'
-    : 'https://free4talk.com';
+    : 'https://www.free4talk.com';
 
   const COMMAND = {
     ME: 'ME',
@@ -121,6 +121,55 @@ window.Free4Talk = function Free4Talk() {
     );
     window.addEventListener('blur', e => e.stopImmediatePropagation(), true);
   } catch (e) {}
+
+  // ==========================================================================
+  // Mute All Audio (HTML5 Media + Web Audio API) When Minimized
+  // ==========================================================================
+  let isAppMinimized = false;
+  const trackedAudioContexts = new Set();
+
+  // 1. Bắt giữ mọi AudioContext của game (Howler.js / Phaser / PixiJS...)
+  const OrigAudioContext = window.AudioContext || window.webkitAudioContext;
+  if (OrigAudioContext) {
+    const PatchedAudioContext = function(...args) {
+      const ctx = new OrigAudioContext(...args);
+      trackedAudioContexts.add(ctx);
+      if (isAppMinimized && ctx.state === 'running') {
+        ctx.suspend().catch(() => {});
+      }
+      return ctx;
+    };
+    PatchedAudioContext.prototype = OrigAudioContext.prototype;
+    window.AudioContext = PatchedAudioContext;
+    if (window.webkitAudioContext) {
+      window.webkitAudioContext = PatchedAudioContext;
+    }
+  }
+
+  // 2. Chặn thẻ <audio>/<video> phát tiếng nếu đang ở chế độ MINIMIZED
+  const origMediaPlay = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function(...args) {
+    this.muted = isAppMinimized;
+    return origMediaPlay.apply(this, args);
+  };
+
+  function applyMuteState(muted) {
+    isAppMinimized = muted;
+
+    // Tắt/Bật toàn bộ thẻ HTML <audio> và <video> hiện có
+    document.querySelectorAll('audio, video').forEach(el => {
+      el.muted = muted;
+    });
+
+    // Tạm dừng / Tiếp tục toàn bộ Web Audio API contexts
+    trackedAudioContexts.forEach(ctx => {
+      if (muted && ctx.state === 'running') {
+        ctx.suspend().catch(() => {});
+      } else if (!muted && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+    });
+  }
 
   let activeSocket = null;
 
@@ -644,10 +693,8 @@ window.Free4Talk = function Free4Talk() {
   });
 
   window.addEventListener('free4talk:display-mode', e => {
-    const isMuted = e.detail.data === 'MINIMIZED';
-    document.querySelectorAll('audio, video').forEach(el => {
-      el.muted = isMuted;
-    });
+    const mode = e.detail && e.detail.data;
+    applyMuteState(mode === 'MINIMIZED');
   });
 
   window.addEventListener('free4talk:ready', () => {
