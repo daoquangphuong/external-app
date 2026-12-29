@@ -181,9 +181,82 @@ window.Free4Talk = function Free4Talk() {
       seat1: null,
       seat2: null,
       inProgress: false,
+      // Default cue stats configuration (scale 0 - 10)
+      cueSettings: {
+        force: 5, // Max shot power
+        aim: 5, // Guideline length (Aim)
+        spin: 5, // Cue ball spin
+      },
     },
     localMode: 'LOBBY', // 'LOBBY' | 'OFFLINE' | 'PLAYER'
   };
+
+  // Hook directly into Webpack modules to override CueModel stats and recalculate cue physics
+  function installCueStatsHook() {
+    let webpackRequire = null;
+
+    // 1. Capture Webpack's internal require function via webpackJsonp
+    const hijackWebpack = () => {
+      if (webpackRequire || !window.webpackJsonp) return;
+      try {
+        window.webpackJsonp.push([
+          ['__f4t_cue_hook__'],
+          {
+            __f4t_hook_mod__: function(module, exports, __webpack_require__) {
+              webpackRequire = __webpack_require__;
+            },
+          },
+          [['__f4t_hook_mod__']],
+        ]);
+      } catch (e) {}
+    };
+
+    // 2. Patch CueStats prototype getters and refresh active cue in match
+    const patchInterval = setInterval(() => {
+      hijackWebpack();
+      if (!webpackRequire) return;
+
+      try {
+        // Module '436b' is GameInfo, module 'd170' is ConfigurationModel / CueModel
+        const gameInfoMod = webpackRequire('436b');
+        const GameInfo = gameInfoMod && gameInfoMod.GameInfo;
+        if (!GameInfo) return;
+
+        const info = GameInfo.getInstance();
+        const cue = info.playerCue;
+        if (!cue || !cue.stats) return;
+
+        const statsProto = Object.getPrototypeOf(cue.stats);
+        if (statsProto && !statsProto.__f4tPatched) {
+          statsProto.__f4tPatched = true;
+
+          // Override force, aim, and spin getters on CueStats prototype
+          ['force', 'aim', 'spin'].forEach(stat => {
+            Object.defineProperty(statsProto, stat, {
+              get: function() {
+                const s = APP_STATE.lobby.cueSettings;
+                return s && s[stat] !== undefined ? Number(s[stat]) : 5;
+              },
+              configurable: true,
+            });
+          });
+        }
+
+        // Force VisualCue to re-apply the updated stats if currently in a match
+        const poolCanvas = window.app?.poolGame?.poolCanvas;
+        if (poolCanvas && poolCanvas.visualCue && info.playerCue) {
+          const curStats = `${APP_STATE.lobby.cueSettings.force}_${
+            APP_STATE.lobby.cueSettings.aim
+          }_${APP_STATE.lobby.cueSettings.spin}`;
+          if (poolCanvas.visualCue.__lastAppliedStats !== curStats) {
+            poolCanvas.visualCue.__lastAppliedStats = curStats;
+            poolCanvas.visualCue.setCue(info.playerCue);
+          }
+        }
+      } catch (e) {}
+    }, 300);
+  }
+  installCueStatsHook();
 
   // Merge Myself (ME) + Participant List without duplicates
   function getAllRoomUsers() {
@@ -297,6 +370,24 @@ window.Free4Talk = function Free4Talk() {
           background: rgba(0,0,0,0.8); padding: 6px 12px; border-radius: 20px;
           color: #fff; font-size: 12px; font-family: system-ui, sans-serif;
         }
+        .f4t-settings-box {
+          background: rgba(0, 0, 0, 0.28);
+          border-radius: 10px;
+          padding: 12px 16px;
+          margin-bottom: 14px;
+        }
+        .f4t-setting-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          margin-bottom: 8px;
+          font-size: 13px;
+        }
+        .f4t-setting-row:last-child { margin-bottom: 0; }
+        .f4t-setting-row label { width: 130px; color: #e0fbfc; font-weight: 600; }
+        .f4t-setting-row input[type="range"] { flex: 1; accent-color: #ffd166; cursor: pointer; }
+        .f4t-setting-row span { width: 28px; text-align: right; font-weight: 700; color: #ffd166; }
       `;
       document.head.appendChild(style);
 
@@ -315,6 +406,25 @@ window.Free4Talk = function Free4Talk() {
         </div>
 
         <div id="f4t-owner-controls"></div>
+
+        <div class="f4t-settings-box">
+          <h3 class="f4t-list-title">⚙️ Cue Settings (Host Controls)</h3>
+          <div class="f4t-setting-row">
+            <label>Max Power (Force)</label>
+            <input id="f4t-set-force" type="range" min="0" max="10" step="1" value="5" />
+            <span id="f4t-val-force">5</span>
+          </div>
+          <div class="f4t-setting-row">
+            <label>Guideline (Aim)</label>
+            <input id="f4t-set-aim" type="range" min="0" max="10" step="1" value="5" />
+            <span id="f4t-val-aim">5</span>
+          </div>
+          <div class="f4t-setting-row">
+            <label>Cue Spin</label>
+            <input id="f4t-set-spin" type="range" min="0" max="10" step="1" value="5" />
+            <span id="f4t-val-spin">5</span>
+          </div>
+        </div>
 
         <div class="f4t-list-section">
           <h3 class="f4t-list-title">Players in Room (<span id="f4t-room-count">0</span>)</h3>
@@ -474,6 +584,23 @@ window.Free4Talk = function Free4Talk() {
           ownerBox.appendChild(status);
         }
       }
+
+      // Sync Cue Settings sliders with room state
+      const settings = APP_STATE.lobby.cueSettings || {
+        force: 5,
+        aim: 5,
+        spin: 5,
+      };
+      const isOwner = APP_STATE.me.role === 'OWNER';
+      ['force', 'aim', 'spin'].forEach(stat => {
+        const input = document.getElementById(`f4t-set-${stat}`);
+        const valEl = document.getElementById(`f4t-val-${stat}`);
+        if (input && valEl) {
+          input.value = String(settings[stat]);
+          valEl.textContent = String(settings[stat]);
+          input.disabled = !isOwner || APP_STATE.lobby.inProgress;
+        }
+      });
 
       // Render Myself + All Participants
       const allUsers = getAllRoomUsers();
@@ -700,6 +827,17 @@ window.Free4Talk = function Free4Talk() {
   window.addEventListener('free4talk:ready', () => {
     APP_STATE.isReady = true;
     LobbyUI.init();
+    ['force', 'aim', 'spin'].forEach(stat => {
+      const input = document.getElementById(`f4t-set-${stat}`);
+      if (!input) return;
+      input.addEventListener('input', e => {
+        if (APP_STATE.me.role !== 'OWNER') return;
+        const val = Number(e.target.value);
+        APP_STATE.lobby.cueSettings[stat] = val;
+        document.getElementById(`f4t-val-${stat}`).textContent = String(val);
+        LobbyController.broadcastLobbyState();
+      });
+    });
     if (APP_STATE.me.role !== 'OWNER') {
       const ownerId = getOwnerId();
       if (ownerId) {
