@@ -430,7 +430,7 @@ window.Free4Talk = function Free4Talk() {
   }
 
   // ==========================================================================
-  // Lobby UI Manager
+  // Lobby UI Manager (Compact Tournament Blue Billiard Table Theme)
   // ==========================================================================
   const LobbyUI = {
     init() {
@@ -440,89 +440,119 @@ window.Free4Talk = function Free4Talk() {
       style.textContent = `
         #f4t-custom-lobby {
           position: fixed; inset: 0; z-index: 2147483640;
-          background: radial-gradient(circle at top, #1b3b2b 0%, #0d1f16 100%);
-          color: #fff; font-family: system-ui, -apple-system, sans-serif;
-          display: flex; flex-direction: column; padding: 16px; box-sizing: border-box;
-          overflow-y: auto;
+          background: radial-gradient(circle at center, #1463a8 0%, #093561 65%, #051d38 100%);
+          color: #f0f7ff; font-family: system-ui, -apple-system, sans-serif;
+          display: flex; flex-direction: column; padding: 12px 14px; box-sizing: border-box;
+          overflow-y: auto; gap: 10px;
         }
         .f4t-header {
           display: flex; justify-content: space-between; align-items: center;
-          border-bottom: 1px solid rgba(255,255,255,0.12); padding-bottom: 12px; margin-bottom: 16px;
+          border-bottom: 1px solid rgba(255,255,255,0.14); padding-bottom: 8px;
         }
-        .f4t-title { font-size: 18px; font-weight: 700; color: #ffd166; margin: 0; }
+        .f4t-title { font-size: 16px; font-weight: 700; color: #ffd166; margin: 0; letter-spacing: 0.3px; }
         .f4t-btn {
-          border: none; border-radius: 8px; padding: 8px 14px; font-weight: 600;
-          cursor: pointer; font-size: 13px; transition: opacity 0.15s;
+          border: none; border-radius: 6px; padding: 6px 12px; font-weight: 600;
+          cursor: pointer; font-size: 12px; transition: filter 0.15s, opacity 0.15s;
         }
+        .f4t-btn:hover:not(:disabled) { filter: brightness(1.08); }
         .f4t-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-        .f4t-btn-offline { background: #3a86ff; color: #fff; }
-        .f4t-btn-sit { background: #06d6a0; color: #082018; width: 100%; }
-        .f4t-btn-leave { background: #ef476f; color: #fff; width: 100%; }
+        .f4t-btn-offline { background: rgba(255,255,255,0.14); color: #e0f2fe; border: 1px solid rgba(255,255,255,0.2); }
+        .f4t-btn-sit { background: #38bdf8; color: #042038; width: 100%; }
+        .f4t-btn-leave { background: #f43f5e; color: #fff; width: 100%; }
         .f4t-btn-start {
-          background: linear-gradient(135deg, #ffd166, #f77f00); color: #1a1200;
-          font-size: 15px; padding: 12px 24px; width: 100%; margin-top: 12px;
+          background: linear-gradient(135deg, #facc15, #f59e0b); color: #1c1300;
+          font-size: 14px; font-weight: 700; padding: 10px 16px; width: 100%;
+          box-shadow: 0 2px 8px rgba(0,0,0,0.25);
         }
         .f4t-btn-watch {
-          background: #06d6a0; color: #082018;
-          font-size: 15px; padding: 12px 24px; width: 100%; margin: 10px 0 14px;
+          background: #38bdf8; color: #042038;
+          font-size: 14px; font-weight: 700; padding: 10px 16px; width: 100%;
         }
         #f4t-spectator-shield { position: fixed; inset: 0; z-index: 2147483641; }
         #f4t-spectator-result {
           position: fixed; inset: 0; z-index: 2147483642;
           display: flex; flex-direction: column; align-items: center; justify-content: center;
-          gap: 12px; background: rgba(0,0,0,0.72); color: #ffd166;
-          font: 700 22px system-ui, sans-serif;
+          gap: 10px; background: rgba(4, 21, 40, 0.85); color: #ffd166;
+          font: 700 20px system-ui, sans-serif;
         }
-        #f4t-spectator-result .f4t-avatar-box { width: 88px; height: 88px; }
-        #f4t-spectator-result .f4t-name-box { width: 260px; height: 28px; }
+        #f4t-spectator-result .f4t-avatar-box { width: 80px; height: 80px; }
+        #f4t-spectator-result .f4t-name-box { width: 240px; height: 26px; }
         .f4t-arena {
-          display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center;
-          background: rgba(0,0,0,0.28); border-radius: 12px; padding: 16px; margin-bottom: 16px;
+          display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center;
+          background: rgba(4, 24, 46, 0.45);
+          border: 2px solid rgba(56, 189, 248, 0.25);
+          border-radius: 10px; padding: 10px;
+          box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.35);
         }
         .f4t-seat {
-          background: rgba(255,255,255,0.06); border: 1px dashed rgba(255,255,255,0.25);
-          border-radius: 10px; padding: 12px; display: flex; flex-direction: column;
-          align-items: center; gap: 8px; min-height: 120px; justify-content: center;
+          background: rgba(255,255,255,0.05); border: 1px dashed rgba(186, 230, 253, 0.3);
+          border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column;
+          align-items: center; gap: 6px;
+          height: 132px; box-sizing: border-box; justify-content: center;
         }
-        .f4t-seat.occupied { border-style: solid; border-color: #06d6a0; }
-        .f4t-vs { font-weight: 800; font-size: 18px; color: #ffd166; }
-        .f4t-avatar-box { width: 52px; height: 52px; border-radius: 50%; overflow: hidden; background: rgba(255,255,255,0.1); }
-        .f4t-name-box { width: 100%; height: 22px; }
-        .f4t-list-section { flex: 1; background: rgba(0,0,0,0.2); border-radius: 10px; padding: 12px; }
-        .f4t-list-title { font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; color: #a8dadc; margin: 0 0 10px 0; }
-        .f4t-player-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
+        .f4t-seat.occupied { border-style: solid; border-color: #38bdf8; background: rgba(14, 116, 144, 0.22); }
+        .f4t-vs {
+          font-weight: 800; font-size: 14px; color: #facc15;
+          background: rgba(0,0,0,0.35); padding: 4px 8px; border-radius: 999px;
+        }
+        .f4t-avatar-box { width: 46px; height: 46px; border-radius: 50%; overflow: hidden; background: rgba(255,255,255,0.1); flex-shrink: 0; }
+        .f4t-name-box { width: 100%; height: 20px; }
+        .f4t-list-section {
+          flex: 1; background: rgba(4, 24, 46, 0.35); border-radius: 8px; padding: 10px;
+          border: 1px solid rgba(255,255,255,0.08);
+        }
+        .f4t-list-title {
+          font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;
+          color: #93c5fd; margin: 0 0 8px 0;
+        }
+        .f4t-player-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
         .f4t-player-chip {
-          display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.07);
-          padding: 6px 10px; border-radius: 8px;
+          display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.07);
+          padding: 4px 8px; border-radius: 6px;
         }
-        .f4t-player-chip.is-me { border: 1px solid rgba(255, 209, 102, 0.45); }
-        .f4t-chip-avatar { width: 32px; height: 32px; border-radius: 50%; overflow: hidden; flex-shrink: 0; }
-        .f4t-chip-name { flex: 1; height: 20px; overflow: hidden; }
-        .f4t-badge { font-size: 10px; padding: 2px 6px; border-radius: 4px; background: #ffd166; color: #000; font-weight: 700; flex-shrink: 0; }
+        .f4t-player-chip.is-me { border: 1px solid rgba(250, 204, 21, 0.5); background: rgba(250, 204, 21, 0.08); }
+        .f4t-chip-avatar { width: 26px; height: 26px; border-radius: 50%; overflow: hidden; flex-shrink: 0; }
+        .f4t-chip-name { flex: 1; height: 18px; overflow: hidden; }
+        .f4t-badge { font-size: 9px; padding: 1px 5px; border-radius: 4px; background: #facc15; color: #0f172a; font-weight: 700; flex-shrink: 0; }
         #f4t-floating-controls {
           position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%);
           z-index: 2147483645; display: none; gap: 8px; align-items: center;
-          background: rgba(0,0,0,0.8); padding: 6px 12px; border-radius: 20px;
+          background: rgba(5, 29, 56, 0.9); border: 1px solid rgba(56, 189, 248, 0.3);
+          padding: 5px 12px; border-radius: 20px;
           color: #fff; font-size: 12px; font-family: system-ui, sans-serif;
         }
         .f4t-settings-box {
-          background: rgba(0, 0, 0, 0.28);
-          border-radius: 10px;
-          padding: 12px 16px;
-          margin-bottom: 14px;
+          background: rgba(4, 24, 46, 0.38);
+          border: 1px solid rgba(255,255,255,0.08);
+          border-radius: 8px;
+          padding: 8px 10px;
         }
-        .f4t-setting-row {
+        .f4t-settings-grid {
           display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 12px;
-          margin-bottom: 8px;
-          font-size: 13px;
+          flex-wrap: wrap;
+          gap: 8px;
         }
-        .f4t-setting-row:last-child { margin-bottom: 0; }
-        .f4t-setting-row label { width: 130px; color: #e0fbfc; font-weight: 600; }
-        .f4t-setting-row input[type="range"] { flex: 1; accent-color: #ffd166; cursor: pointer; }
-        .f4t-setting-row span { width: 28px; text-align: right; font-weight: 700; color: #ffd166; }
+        .f4t-setting-item {
+          flex: 1 1 140px; /* Minimum width 140px before wrapping to the next line */
+          min-width: 140px;
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          background: rgba(255,255,255,0.04);
+          padding: 6px 8px;
+          border-radius: 6px;
+          box-sizing: border-box;
+        }
+        .f4t-setting-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          font-size: 11px;
+          color: #dbeafe;
+          font-weight: 600;
+        }
+        .f4t-setting-head span { font-weight: 700; color: #facc15; }
+        .f4t-setting-item input[type="range"] { width: 100%; margin: 0; accent-color: #facc15; cursor: pointer; height: 4px; }
       `;
       document.head.appendChild(style);
 
@@ -530,8 +560,8 @@ window.Free4Talk = function Free4Talk() {
       lobby.id = 'f4t-custom-lobby';
       lobby.innerHTML = `
         <div class="f4t-header">
-          <h2 class="f4t-title">🎱 8 Ball Pool Room</h2>
-          <button id="f4t-btn-play-offline" class="f4t-btn f4t-btn-offline">Play Offline (Quick Fire)</button>
+          <h2 class="f4t-title">🎱 8 Ball Pool</h2>
+          <button id="f4t-btn-play-offline" class="f4t-btn f4t-btn-offline">Play Offline</button>
         </div>
 
         <div class="f4t-arena">
@@ -543,26 +573,25 @@ window.Free4Talk = function Free4Talk() {
         <div id="f4t-owner-controls"></div>
 
         <div class="f4t-settings-box">
-          <h3 class="f4t-list-title">⚙️ Cue Settings (Host Controls)</h3>
-          <div class="f4t-setting-row">
-            <label>Max Power (Force)</label>
-            <input id="f4t-set-force" type="range" min="0" max="10" step="1" value="5" />
-            <span id="f4t-val-force">5</span>
-          </div>
-          <div class="f4t-setting-row">
-            <label>Guideline (Aim)</label>
-            <input id="f4t-set-aim" type="range" min="0" max="10" step="1" value="5" />
-            <span id="f4t-val-aim">5</span>
-          </div>
-          <div class="f4t-setting-row">
-            <label>Cue Spin</label>
-            <input id="f4t-set-spin" type="range" min="0" max="10" step="1" value="5" />
-            <span id="f4t-val-spin">5</span>
+          <h3 class="f4t-list-title">⚙️ Cue Stats (Host)</h3>
+          <div class="f4t-settings-grid">
+            <div class="f4t-setting-item">
+              <div class="f4t-setting-head"><label>Force</label><span id="f4t-val-force">5</span></div>
+              <input id="f4t-set-force" type="range" min="0" max="10" step="1" value="5" />
+            </div>
+            <div class="f4t-setting-item">
+              <div class="f4t-setting-head"><label>Aim</label><span id="f4t-val-aim">5</span></div>
+              <input id="f4t-set-aim" type="range" min="0" max="10" step="1" value="5" />
+            </div>
+            <div class="f4t-setting-item">
+              <div class="f4t-setting-head"><label>Spin</label><span id="f4t-val-spin">5</span></div>
+              <input id="f4t-set-spin" type="range" min="0" max="10" step="1" value="5" />
+            </div>
           </div>
         </div>
 
         <div class="f4t-list-section">
-          <h3 class="f4t-list-title">Players in Room (<span id="f4t-room-count">0</span>)</h3>
+          <h3 class="f4t-list-title">Room Players (<span id="f4t-room-count">0</span>)</h3>
           <div id="f4t-participant-grid" class="f4t-player-grid"></div>
         </div>
       `;
@@ -571,8 +600,8 @@ window.Free4Talk = function Free4Talk() {
       const floatingBar = document.createElement('div');
       floatingBar.id = 'f4t-floating-controls';
       floatingBar.innerHTML = `
-        <span id="f4t-mode-label">Offline Mode (Quick Fire)</span>
-        <button id="f4t-btn-back-lobby" class="f4t-btn f4t-btn-leave" style="width:auto;padding:4px 10px;">Back to Lobby</button>
+        <span id="f4t-mode-label">Offline Mode</span>
+        <button id="f4t-btn-back-lobby" class="f4t-btn f4t-btn-leave" style="width:auto;padding:3px 10px;">Lobby</button>
       `;
       document.body.appendChild(floatingBar);
 
@@ -581,7 +610,7 @@ window.Free4Talk = function Free4Talk() {
         .addEventListener('click', () => {
           APP_STATE.localMode = 'OFFLINE';
           this.hideLobby();
-          this.showFloatingBar('Offline Mode (Quick Fire)');
+          this.showFloatingBar('Offline Mode');
           launchGameMode('OFFLINE');
         });
 
@@ -636,15 +665,15 @@ window.Free4Talk = function Free4Talk() {
         avBox.className = 'f4t-avatar-box';
         avBox.appendChild(
           free4Talk.createClientIframe('avatar', occId, {
-            width: '52px',
-            height: '52px',
+            width: '46px',
+            height: '46px',
           })
         );
 
         const nameBox = document.createElement('div');
         nameBox.className = 'f4t-name-box';
         const nameIframe = free4Talk.createClientIframe('name', occId, {
-          fontSize: '14px',
+          fontSize: '13px',
           fontWeight: 'bold',
           color: '#ffffff',
           textAlign: 'center',
@@ -657,7 +686,7 @@ window.Free4Talk = function Free4Talk() {
         if (isMe && !APP_STATE.lobby.inProgress) {
           const leaveBtn = document.createElement('button');
           leaveBtn.className = 'f4t-btn f4t-btn-leave';
-          leaveBtn.textContent = 'Leave Seat';
+          leaveBtn.textContent = 'Leave';
           leaveBtn.onclick = () =>
             LobbyController.requestSeatAction('LEAVE', seatNum);
           seatEl.appendChild(leaveBtn);
@@ -665,15 +694,15 @@ window.Free4Talk = function Free4Talk() {
       } else {
         seatEl.classList.remove('occupied');
         const label = document.createElement('div');
-        label.style.color = '#a8dadc';
-        label.style.fontSize = '14px';
-        label.textContent = `Player ${seatNum} (Empty)`;
+        label.style.color = '#93c5fd';
+        label.style.fontSize = '13px';
+        label.textContent = `Player ${seatNum}`;
         seatEl.appendChild(label);
 
         if (!APP_STATE.lobby.inProgress && !amISeatedElsewhere) {
           const sitBtn = document.createElement('button');
           sitBtn.className = 'f4t-btn f4t-btn-sit';
-          sitBtn.textContent = `Sit as Player ${seatNum}`;
+          sitBtn.textContent = 'Sit';
           sitBtn.onclick = () =>
             LobbyController.requestSeatAction('SIT', seatNum);
           seatEl.appendChild(sitBtn);
@@ -702,21 +731,21 @@ window.Free4Talk = function Free4Talk() {
           startBtn.textContent = APP_STATE.lobby.inProgress
             ? 'Match In Progress...'
             : bothSeated
-            ? 'Start 8 Ball Pool Match'
-            : 'Waiting for 2 Players to Sit...';
+            ? 'Start Match'
+            : 'Waiting for 2 Players...';
           startBtn.onclick = () => LobbyController.ownerStartMatch();
           ownerBox.appendChild(startBtn);
         } else {
           const status = document.createElement('div');
           status.style.textAlign = 'center';
-          status.style.margin = '8px 0 14px';
-          status.style.color = '#ffd166';
-          status.style.fontSize = '13px';
+          status.style.padding = '4px 0';
+          status.style.color = '#fde047';
+          status.style.fontSize = '12px';
           status.textContent = APP_STATE.lobby.inProgress
-            ? 'A match is currently in progress between Player 1 & Player 2...'
+            ? 'Match in progress...'
             : bothSeated
-            ? 'Waiting for Room Owner to start the game...'
-            : 'Pick a seat or play Offline while waiting.';
+            ? 'Waiting for Host to start...'
+            : 'Pick a seat or play Offline.';
           ownerBox.appendChild(status);
         }
 
@@ -766,8 +795,8 @@ window.Free4Talk = function Free4Talk() {
           av.className = 'f4t-chip-avatar';
           av.appendChild(
             free4Talk.createClientIframe('avatar', p.id, {
-              width: '32px',
-              height: '32px',
+              width: '26px',
+              height: '26px',
             })
           );
 
@@ -775,7 +804,7 @@ window.Free4Talk = function Free4Talk() {
           nm.className = 'f4t-chip-name';
           nm.appendChild(
             free4Talk.createClientIframe('name', p.id, {
-              fontSize: '13px',
+              fontSize: '12px',
               color: '#ffffff',
               textAlign: 'left',
             })
@@ -793,7 +822,7 @@ window.Free4Talk = function Free4Talk() {
           if (tags.length > 0) {
             const badge = document.createElement('span');
             badge.className = 'f4t-badge';
-            badge.textContent = tags.join(' • ');
+            badge.textContent = tags.join('•');
             chip.appendChild(badge);
           }
 
