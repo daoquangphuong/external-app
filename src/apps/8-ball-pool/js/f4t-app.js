@@ -123,18 +123,20 @@ window.Free4Talk = function Free4Talk() {
   } catch (e) {}
 
   // ==========================================================================
-  // Mute All Audio (HTML5 Media + Web Audio API) When Minimized
+  // Mute All Audio (HTML5 Media + Web Audio API + Howler)
   // ==========================================================================
   let isAppMinimized = false;
   const trackedAudioContexts = new Set();
 
-  // 1. Bắt giữ mọi AudioContext của game (Howler.js / Phaser / PixiJS...)
+  const shouldMuteAudio = () => isAppMinimized || isUserMuted;
+
+  // Capture all AudioContext instances created by the game
   const OrigAudioContext = window.AudioContext || window.webkitAudioContext;
   if (OrigAudioContext) {
     const PatchedAudioContext = function(...args) {
       const ctx = new OrigAudioContext(...args);
       trackedAudioContexts.add(ctx);
-      if (isAppMinimized && ctx.state === 'running') {
+      if (shouldMuteAudio() && ctx.state === 'running') {
         ctx.suspend().catch(() => {});
       }
       return ctx;
@@ -146,22 +148,24 @@ window.Free4Talk = function Free4Talk() {
     }
   }
 
-  // 2. Chặn thẻ <audio>/<video> phát tiếng nếu đang ở chế độ MINIMIZED
+  // Mute HTML <audio> and <video> elements if muted
   const origMediaPlay = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function(...args) {
-    this.muted = isAppMinimized;
+    this.muted = shouldMuteAudio();
     return origMediaPlay.apply(this, args);
   };
 
-  function applyMuteState(muted) {
-    isAppMinimized = muted;
+  function syncAudioMuteState() {
+    const muted = shouldMuteAudio();
 
-    // Tắt/Bật toàn bộ thẻ HTML <audio> và <video> hiện có
+    if (window.Howler && typeof window.Howler.mute === 'function') {
+      window.Howler.mute(muted);
+    }
+
     document.querySelectorAll('audio, video').forEach(el => {
       el.muted = muted;
     });
 
-    // Tạm dừng / Tiếp tục toàn bộ Web Audio API contexts
     trackedAudioContexts.forEach(ctx => {
       if (muted && ctx.state === 'running') {
         ctx.suspend().catch(() => {});
@@ -169,6 +173,11 @@ window.Free4Talk = function Free4Talk() {
         ctx.resume().catch(() => {});
       }
     });
+  }
+
+  function applyMuteState(minimized) {
+    isAppMinimized = minimized;
+    syncAudioMuteState();
   }
 
   let activeSocket = null;
@@ -203,6 +212,38 @@ window.Free4Talk = function Free4Talk() {
       );
     } catch (e) {}
   };
+
+  const MUTE_STORAGE_KEY = 'f4t-8-ball-pool-mute-setting';
+
+  const loadSavedMuteSetting = () => {
+    try {
+      const raw = window.localStorage.getItem(MUTE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        // Only restore mute state if the URL session token `t` matches
+        if (parsed && parsed.t === CURRENT_SESSION_T) {
+          return Boolean(parsed.muted);
+        }
+      }
+    } catch (e) {}
+    return false;
+  };
+
+  const saveMuteSetting = muted => {
+    try {
+      window.localStorage.setItem(
+        MUTE_STORAGE_KEY,
+        JSON.stringify({
+          t: CURRENT_SESSION_T,
+          muted: Boolean(muted),
+        })
+      );
+    } catch (e) {}
+  };
+
+  let isUserMuted = loadSavedMuteSetting();
+
+  syncAudioMuteState();
 
   const APP_STATE = {
     me: { id: '', role: '' },
@@ -605,6 +646,40 @@ window.Free4Talk = function Free4Talk() {
       `;
       document.body.appendChild(floatingBar);
 
+      // Bottom-right in-game sound toggle button (hidden while in Lobby)
+      const muteBtn = document.createElement('button');
+      muteBtn.id = 'f4t-ingame-mute-btn';
+      muteBtn.type = 'button';
+      muteBtn.title = 'Toggle Sound';
+      muteBtn.textContent = isUserMuted ? '🔇' : '🔊';
+      Object.assign(muteBtn.style, {
+        position: 'fixed',
+        right: '12px',
+        bottom: '12px',
+        width: '38px',
+        height: '38px',
+        borderRadius: '50%',
+        border: '1px solid rgba(56, 189, 248, 0.35)',
+        background: 'rgba(5, 29, 56, 0.88)',
+        color: '#ffffff',
+        fontSize: '18px',
+        display: 'none',
+        alignItems: 'center',
+        justifyContent: 'center',
+        cursor: 'pointer',
+        zIndex: '2147483646',
+        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
+        padding: '0',
+      });
+      muteBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        isUserMuted = !isUserMuted;
+        saveMuteSetting(isUserMuted);
+        muteBtn.textContent = isUserMuted ? '🔇' : '🔊';
+        syncAudioMuteState();
+      });
+      document.body.appendChild(muteBtn);
+
       document
         .getElementById('f4t-btn-play-offline')
         .addEventListener('click', () => {
@@ -627,12 +702,16 @@ window.Free4Talk = function Free4Talk() {
     showLobby() {
       const el = document.getElementById('f4t-custom-lobby');
       if (el) el.style.display = 'flex';
+      const muteBtn = document.getElementById('f4t-ingame-mute-btn');
+      if (muteBtn) muteBtn.style.display = 'none';
       this.render();
     },
 
     hideLobby() {
       const el = document.getElementById('f4t-custom-lobby');
       if (el) el.style.display = 'none';
+      const muteBtn = document.getElementById('f4t-ingame-mute-btn');
+      if (muteBtn) muteBtn.style.display = 'flex';
     },
 
     showFloatingBar(labelText) {
@@ -1434,6 +1513,7 @@ window.Free4Talk = function Free4Talk() {
 
   window.addEventListener('free4talk:ready', () => {
     APP_STATE.isReady = true;
+    syncAudioMuteState();
     LobbyUI.init();
     ['force', 'aim', 'spin'].forEach(stat => {
       const input = document.getElementById(`f4t-set-${stat}`);
