@@ -288,6 +288,98 @@ window.Free4Talk = function Free4Talk() {
   }
   installCueStatsHook();
 
+  // ==========================================================================
+  // Helper: Get exact screen coordinates (px) for Left & Right HUD players
+  // ==========================================================================
+  async function getIngameHudPlayerRects() {
+    if (!gameInfo) return null;
+    const manager = gameInfo.getModeManager && gameInfo.getModeManager();
+    const hud = manager && manager.visuals;
+    if (!hud) return null;
+
+    // Wait for both avatar promises if they exist on VisualMultiplayerHud
+    if (hud._leftAvatar && hud._rightAvatar) {
+      await Promise.all([hud._leftAvatar, hud._rightAvatar]);
+    }
+
+    // VisualMultiplayerHud stores the player info containers on playerInfoLeft / playerInfoRight
+    const leftInfo = hud.playerInfoLeft || hud._playerInfoLeft;
+    const rightInfo = hud.playerInfoRight || hud._playerInfoRight;
+    if (!leftInfo || !rightInfo || !leftInfo.stage) return null;
+
+    const canvas = leftInfo.stage.canvas;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height || !canvas.width || !canvas.height)
+      return null;
+
+    const scaleX = rect.width / canvas.width;
+    const scaleY = rect.height / canvas.height;
+
+    const extractPlayerBox = (infoContainer, isRight) => {
+      // Find the avatar DisplayObject inside VisualPlayerInfo
+      const avObj =
+        infoContainer.avatar ||
+        infoContainer._avatar ||
+        (Array.isArray(infoContainer.children) &&
+          infoContainer.children.find(
+            c => c && c.getBounds && c.getBounds() && c.getBounds().width > 30
+          ));
+
+      if (!avObj || !avObj.getBounds) return null;
+      const b = avObj.getBounds();
+      if (!b || b.width <= 0 || b.height <= 0) return null;
+
+      // Convert top-left and bottom-right corners to global stage coordinates
+      const topLeft = avObj.localToGlobal(b.x, b.y);
+      const bottomRight = avObj.localToGlobal(b.x + b.width, b.y + b.height);
+
+      const rawLeft = Math.min(topLeft.x, bottomRight.x);
+      const rawTop = Math.min(topLeft.y, bottomRight.y);
+      const rawW = Math.abs(bottomRight.x - topLeft.x);
+      const rawH = Math.abs(bottomRight.y - topLeft.y);
+      if (rawW <= 0 || rawH <= 0) return null;
+
+      // Shrink by 5% overall (2.5% padding on each side) to fit cleanly inside the frame
+      const shrinkRatio = 0.05; // Change to 0.05 if you want 5% padding on each side (10% overall)
+      const padX = rawW * shrinkRatio;
+      const padY = rawH * shrinkRatio;
+
+      // Match the exact full size of the game's avatar without inner shrinking
+      const avatarRect = {
+        left: rect.left + (rawLeft + padX) * scaleX,
+        top: rect.top + (rawTop + padY) * scaleY,
+        width: (rawW - padX * 2) * scaleX,
+        height: (rawH - padY * 2) * scaleY,
+      };
+
+      // Position the player name label 10px away from the avatar toward the center
+      const nameWidth = Math.max(120, avatarRect.width * 2.2);
+      const nameHeight = 24;
+      const gap = 10;
+
+      const nameRect = isRight
+        ? {
+            left: avatarRect.left - nameWidth - gap,
+            top: avatarRect.top + 2,
+            width: nameWidth,
+            height: nameHeight,
+          }
+        : {
+            left: avatarRect.left + avatarRect.width + gap,
+            top: avatarRect.top + 2,
+            width: nameWidth,
+            height: nameHeight,
+          };
+
+      return { avatar: avatarRect, name: nameRect };
+    };
+
+    const leftBox = extractPlayerBox(leftInfo, false);
+    const rightBox = extractPlayerBox(rightInfo, true);
+
+    return leftBox && rightBox ? { left: leftBox, right: rightBox } : null;
+  }
+
   // Merge Myself (ME) + Participant List without duplicates
   function getAllRoomUsers() {
     const map = new Map();
@@ -1572,67 +1664,128 @@ window.Free4Talk = function Free4Talk() {
 
       const mountBox = (iframe, styles) => {
         Object.assign(iframe.style, {
-          position: 'absolute',
+          position: 'fixed',
           border: 'none',
           background: 'transparent',
           pointerEvents: 'none',
+          display: 'none',
           ...styles,
         });
         container.appendChild(iframe);
+        return iframe;
       };
 
-      // Left player
-      mountBox(
+      // Left player iframes
+      const leftAvIframe = mountBox(
         free4Talk.createClientIframe('avatar', leftParticipantId, {
           width: '100%',
           height: '100%',
         }),
-        {
-          top: '10px',
-          left: '10px',
-          width: '7vw',
-          height: '7vw',
-          borderRadius: '6px',
-        }
+        { borderRadius: '6px' }
       );
-      mountBox(
+      const leftNameIframe = mountBox(
         free4Talk.createClientIframe('name', leftParticipantId, {
           fontSize: '14px',
           fontWeight: 'bold',
           color: '#ffffff',
           textAlign: 'left',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
         }),
-        { top: '10px', left: '9vw', width: '140px', height: '24px' }
+        {}
       );
 
-      // Right player
-      mountBox(
+      // Right player iframes
+      const rightAvIframe = mountBox(
         free4Talk.createClientIframe('avatar', rightParticipantId, {
           width: '100%',
           height: '100%',
         }),
-        {
-          top: '10px',
-          right: '10px',
-          width: '7vw',
-          height: '7vw',
-          borderRadius: '6px',
-        }
+        { borderRadius: '6px' }
       );
-      mountBox(
+      const rightNameIframe = mountBox(
         free4Talk.createClientIframe('name', rightParticipantId, {
           fontSize: '14px',
           fontWeight: 'bold',
           color: '#ffffff',
           textAlign: 'right',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
         }),
-        { top: '10px', right: '9vw', width: '140px', height: '24px' }
+        {}
       );
 
       document.body.appendChild(container);
+
+      const applyBox = (el, r) => {
+        if (!el || !r) return;
+        Object.assign(el.style, {
+          display: 'block',
+          left: `${r.left}px`,
+          top: `${r.top}px`,
+          width: `${r.width}px`,
+          height: `${r.height}px`,
+        });
+      };
+
+      const syncOverlayPositions = async () => {
+        const rects = await getIngameHudPlayerRects();
+        if (!rects || !rects.left || !rects.right) return false;
+        applyBox(leftAvIframe, rects.left.avatar);
+        applyBox(leftNameIframe, rects.left.name);
+        applyBox(rightAvIframe, rects.right.avatar);
+        applyBox(rightNameIframe, rects.right.name);
+        return true;
+      };
+
+      // Re-sync repeatedly over ~800ms so we capture the final position
+      // after the game finishes debouncing/re-laying out its canvas & HUD
+      const scheduleSettledSync = () => {
+        if (this._overlaySyncTimer) {
+          clearInterval(this._overlaySyncTimer);
+          this._overlaySyncTimer = null;
+        }
+        let ticks = 0;
+        syncOverlayPositions();
+        this._overlaySyncTimer = setInterval(async () => {
+          ticks++;
+          await syncOverlayPositions();
+          if (ticks >= 10) {
+            clearInterval(this._overlaySyncTimer);
+            this._overlaySyncTimer = null;
+          }
+        }, 80);
+      };
+
+      // Initial sync while entering the match
+      let initAttempts = 0;
+      this._overlaySyncTimer = setInterval(async () => {
+        initAttempts++;
+        const ok = await syncOverlayPositions();
+        if (ok && initAttempts > 15) {
+          clearInterval(this._overlaySyncTimer);
+          this._overlaySyncTimer = null;
+        }
+      }, 200);
+
+      // Listen to window resize and run settled sync after the game updates its layout
+      this._overlayResizeHandler = () => {
+        scheduleSettledSync();
+      };
+      window.addEventListener('resize', this._overlayResizeHandler);
     }
 
     _removeF4TPlayerOverlays() {
+      if (this._overlaySyncTimer) {
+        clearInterval(this._overlaySyncTimer);
+        this._overlaySyncTimer = null;
+      }
+      if (this._overlayResizeHandler) {
+        window.removeEventListener('resize', this._overlayResizeHandler);
+        this._overlayResizeHandler = null;
+      }
       const existing = document.getElementById('f4t-hud-overlay');
       if (existing) existing.remove();
     }
