@@ -188,8 +188,11 @@ window.Free4Talk = function Free4Talk() {
         spin: 5, // Cue ball spin
       },
     },
-    localMode: 'LOBBY', // 'LOBBY' | 'OFFLINE' | 'PLAYER'
+    localMode: 'LOBBY', // 'LOBBY' | 'OFFLINE' | 'PLAYER' | 'SPECTATOR'
   };
+
+  // The game's own GameInfo singleton, captured by the Webpack hook below
+  let gameInfo = null;
 
   // Hook directly into Webpack modules to override CueModel stats and recalculate cue physics
   function installCueStatsHook() {
@@ -223,6 +226,7 @@ window.Free4Talk = function Free4Talk() {
         if (!GameInfo) return;
 
         const info = GameInfo.getInstance();
+        gameInfo = info;
         const cue = info.playerCue;
         if (!cue || !cue.stats) return;
 
@@ -340,6 +344,19 @@ window.Free4Talk = function Free4Talk() {
           background: linear-gradient(135deg, #ffd166, #f77f00); color: #1a1200;
           font-size: 15px; padding: 12px 24px; width: 100%; margin-top: 12px;
         }
+        .f4t-btn-watch {
+          background: #06d6a0; color: #082018;
+          font-size: 15px; padding: 12px 24px; width: 100%; margin: 10px 0 14px;
+        }
+        #f4t-spectator-shield { position: fixed; inset: 0; z-index: 2147483641; }
+        #f4t-spectator-result {
+          position: fixed; inset: 0; z-index: 2147483642;
+          display: flex; flex-direction: column; align-items: center; justify-content: center;
+          gap: 12px; background: rgba(0,0,0,0.72); color: #ffd166;
+          font: 700 22px system-ui, sans-serif;
+        }
+        #f4t-spectator-result .f4t-avatar-box { width: 88px; height: 88px; }
+        #f4t-spectator-result .f4t-name-box { width: 260px; height: 28px; }
         .f4t-arena {
           display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center;
           background: rgba(0,0,0,0.28); border-radius: 12px; padding: 16px; margin-bottom: 16px;
@@ -453,6 +470,7 @@ window.Free4Talk = function Free4Talk() {
       document
         .getElementById('f4t-btn-back-lobby')
         .addEventListener('click', () => {
+          if (APP_STATE.localMode === 'SPECTATOR') Spectator.leave();
           window.location.reload();
         });
 
@@ -582,6 +600,16 @@ window.Free4Talk = function Free4Talk() {
             ? 'Waiting for Room Owner to start the game...'
             : 'Pick a seat or play Offline while waiting.';
           ownerBox.appendChild(status);
+        }
+
+        const myId = String(APP_STATE.me.id || '');
+        const { seat1, seat2, inProgress } = APP_STATE.lobby;
+        if (inProgress && myId && myId !== seat1 && myId !== seat2) {
+          const watchBtn = document.createElement('button');
+          watchBtn.className = 'f4t-btn f4t-btn-watch';
+          watchBtn.textContent = '👁 Watch Match';
+          watchBtn.onclick = () => Spectator.start();
+          ownerBox.appendChild(watchBtn);
         }
       }
 
@@ -742,7 +770,7 @@ window.Free4Talk = function Free4Talk() {
           if (others.length > 0) {
             free4Talk.sendTcpMessage(others, { _lobbyAbortMatch: true });
           }
-          if (APP_STATE.localMode === 'PLAYER') {
+          if (['PLAYER', 'SPECTATOR'].includes(APP_STATE.localMode)) {
             setTimeout(() => window.location.reload(), 600);
             return;
           }
@@ -803,6 +831,435 @@ window.Free4Talk = function Free4Talk() {
   };
 
   // ==========================================================================
+  // Spectator Mode
+  //
+  // Seat 1 sees every game packet of the match (its own and its opponent's), so
+  // it alone relays them, in order, to whoever is watching. The watcher runs the
+  // regular online game against a fake opponent, with all input disabled, and
+  // replays the shots of both players through the game's own "opponent" code.
+  // ==========================================================================
+  const GAME_MSG = {
+    RACKUP: 'REALTIME_GAME_RACKUP',
+    SHOT: 'REALTIME_GAME_SHOT',
+    SHOT_COMPLETE: 'REALTIME_GAME_SHOT_COMPLETE',
+    CUE: 'REALTIME_CUE_UPDATE',
+    CUE_BALL: 'REALTIME_CUE_BALL_UPDATE',
+    ENGLISH: 'REALTIME_ENGLISH_UPDATE',
+    QUIT: 'REALTIME_CANCELLED',
+    PING: 'REALTIME_PING',
+    HANDSHAKE: 'REALTIME_HANDSHAKE_REQUEST',
+    PROFILE: 'MATCH_MAKING_HANDSHAKE',
+  };
+  const RELAYED = [
+    GAME_MSG.RACKUP,
+    GAME_MSG.SHOT,
+    GAME_MSG.SHOT_COMPLETE,
+    GAME_MSG.CUE,
+    GAME_MSG.CUE_BALL,
+    GAME_MSG.ENGLISH,
+    GAME_MSG.QUIT,
+  ];
+
+  // Seat whose turn it is (or who won) after a shot, from the game's ShotOutcome:
+  // 0 = same player, 1 = other player, 2 = shooter wins, 3 = other player wins
+  const readOutcome = (seat, tableState) => {
+    const outcome = tableState.shotOutcome;
+    return {
+      seat: outcome === 1 || outcome === 3 ? 3 - seat : seat,
+      won: outcome === 2 || outcome === 3,
+    };
+  };
+
+  // Runs on seat 1: remembers the last known table and forwards packets
+  const SpectatorRelay = {
+    watchers: new Set(),
+    // `table`: last settled table, `shot`: shot still rolling, `cueBall`: last ball-in-hand move
+    snapshot: { table: null, shot: null, cueBall: null },
+    turnStartedAt: 0,
+
+    push(fromId, { id, payload }) {
+      if (!RELAYED.includes(id)) return;
+      if (String(APP_STATE.me.id) !== APP_STATE.lobby.seat1) return;
+      const seat = String(fromId) === APP_STATE.lobby.seat1 ? 1 : 2;
+      const packet = { seat, id, payload };
+
+      if (id === GAME_MSG.RACKUP || id === GAME_MSG.SHOT_COMPLETE) {
+        this.snapshot = { table: packet, shot: null, cueBall: null };
+        this.turnStartedAt = Date.now();
+      } else if (id === GAME_MSG.SHOT) {
+        this.snapshot.shot = packet;
+      } else if (id === GAME_MSG.CUE_BALL) {
+        this.snapshot.cueBall = packet;
+      }
+
+      const present = new Set(getAllRoomUsers().map(p => p.id));
+      const targets = Array.from(this.watchers).filter(w => present.has(w));
+      const send =
+        id === GAME_MSG.CUE
+          ? free4Talk.sendUdpMessage
+          : free4Talk.sendTcpMessage;
+      send(targets, { _spectate: 'PACKET', packet });
+    },
+
+    onJoin(fromId) {
+      const { seat1, seat2 } = APP_STATE.lobby;
+      if (APP_STATE.localMode !== 'PLAYER') return;
+      if (String(APP_STATE.me.id) !== seat1 || fromId === seat2) return;
+      this.watchers.add(fromId);
+      free4Talk.sendTcpMessage(fromId, {
+        _spectate: 'SNAPSHOT',
+        snapshot: this.snapshot,
+        turnElapsed: Date.now() - this.turnStartedAt,
+      });
+    },
+  };
+
+  // Runs on the watcher
+  const Spectator = {
+    OPPONENT_ID: 'f4t-spectated-player-2',
+    OWNER_LOBBY_KEY: 'f4t-8-ball-pool-owner-lobby',
+    seats: [],
+    game: null, // { manager, rules, visuals }
+    synced: false,
+    queue: [],
+    replaying: false,
+    replayCompleted: false,
+    over: false,
+
+    start() {
+      const { seat1, seat2, inProgress } = APP_STATE.lobby;
+      if (!inProgress || !seat1 || !seat2 || !activeSocket) return;
+      this.seats = [String(seat1), String(seat2)];
+      APP_STATE.localMode = 'SPECTATOR';
+      LobbyUI.hideLobby();
+      LobbyUI.showFloatingBar('👁 Watching Match');
+      // Over the game's (disabled) back button, clear of the pocketed balls
+      Object.assign(document.getElementById('f4t-floating-controls').style, {
+        left: '10px',
+        transform: 'none',
+      });
+
+      // Swallows every click/touch/wheel meant for the game underneath
+      const shield = document.createElement('div');
+      shield.id = 'f4t-spectator-shield';
+      document.body.appendChild(shield);
+
+      launchGameMode('ONLINE');
+      this.waitForGame();
+    },
+
+    leave() {
+      free4Talk.sendTcpMessage(this.seats[0], { _spectate: 'LEAVE' });
+      if (APP_STATE.me.role !== 'OWNER') return;
+      // Going back reloads the page. The owner holds the room's lobby state, so
+      // free it after the match, or keep it while the match is still going.
+      if (this.over) {
+        Object.assign(APP_STATE.lobby, {
+          seat1: null,
+          seat2: null,
+          inProgress: false,
+        });
+        LobbyController.broadcastLobbyState();
+      } else {
+        try {
+          window.sessionStorage.setItem(
+            this.OWNER_LOBBY_KEY,
+            JSON.stringify(APP_STATE.lobby)
+          );
+        } catch (e) {}
+      }
+    },
+
+    restoreOwnerLobby() {
+      try {
+        const saved = window.sessionStorage.getItem(this.OWNER_LOBBY_KEY);
+        if (!saved) return;
+        window.sessionStorage.removeItem(this.OWNER_LOBBY_KEY);
+        APP_STATE.lobby = JSON.parse(saved);
+        LobbyController.onParticipantsUpdated();
+      } catch (e) {}
+    },
+
+    onMessage(fromId, data) {
+      if (data._spectate === 'JOIN') {
+        SpectatorRelay.onJoin(fromId);
+      } else if (data._spectate === 'LEAVE') {
+        SpectatorRelay.watchers.delete(fromId);
+      } else if (
+        APP_STATE.localMode === 'SPECTATOR' &&
+        fromId === this.seats[0]
+      ) {
+        if (data._spectate === 'SNAPSHOT' && !this.synced) {
+          this.synced = true;
+          this.applySnapshot(data.snapshot, data.turnElapsed);
+        } else if (data._spectate === 'PACKET' && this.synced) {
+          this.queue.push(data.packet);
+          this.drain();
+        }
+      }
+    },
+
+    // ------------------------------------------------------------------------
+    // Fake opponent: just enough answers for the game to start and stay online
+    // ------------------------------------------------------------------------
+    emit(id, payload) {
+      activeSocket._emitToGame({
+        type: 'post',
+        id,
+        payload,
+        sender_id: this.OPPONENT_ID,
+      });
+    },
+
+    onMatchmaking() {
+      activeSocket.isSearching = false;
+      activeSocket._emitToGame({
+        type: 'matchmaking_success',
+        queue: activeSocket.currentQueue,
+        opponent_player_id: this.OPPONENT_ID,
+      });
+      activeSocket._renderF4TPlayerOverlays(this.seats[0], this.seats[1]);
+    },
+
+    answerGame({ id, payload }) {
+      setTimeout(() => {
+        if (id === GAME_MSG.PROFILE) {
+          this.emit('ok', { requestID: payload.requestID });
+          this.emit(id, {
+            ...payload,
+            id: this.OPPONENT_ID,
+            name: 'Player 2',
+            okConfirmation: false,
+          });
+        } else if (id === GAME_MSG.HANDSHAKE) {
+          // The highest number breaks; ours is always < 1, so we wait for a rack
+          this.emit(id, { nr: 2, timestamp: Date.now(), cueBoost: false });
+        } else if (id === GAME_MSG.PING) {
+          this.emit(id, {});
+        }
+      }, 50);
+    },
+
+    // ------------------------------------------------------------------------
+    // Game setup
+    // ------------------------------------------------------------------------
+    waitForGame() {
+      const timer = setInterval(() => {
+        const manager = gameInfo && gameInfo.getModeManager();
+        if (!this.game) {
+          if (!manager || !manager.visuals) return;
+          if (manager.state !== 'opponent_turn') return;
+          this.takeControl(manager);
+        }
+        if (this.synced) {
+          clearInterval(timer);
+          return;
+        }
+        // Repeated until seat 1 answers
+        const now = Date.now();
+        if (now - (this.lastJoinAt || 0) < 2000) return;
+        this.lastJoinAt = now;
+        free4Talk.sendTcpMessage(this.seats[0], { _spectate: 'JOIN' });
+      }, 100);
+    },
+
+    takeControl(manager) {
+      const { rules, visuals } = manager;
+      const { poolCanvas } = manager.pool;
+      this.game = { manager, rules, visuals };
+      const leftId = gameInfo.leftPlayerID;
+      const rightId = gameInfo.rightPlayerID;
+      const isLeftTurn = () => rules.getCurrentPlayer().id === leftId;
+      rules.getPlayerByIndex(0).name = 'Player 1';
+      rules.getPlayerByIndex(1).name = 'Player 2';
+
+      // Both seats are remote: accept opponent packets on either turn, and never
+      // act (send, time out, take input) as the local player
+      manager.isState = state =>
+        state === 'opponent_turn'
+          ? ['player_turn', 'opponent_turn'].includes(manager.state)
+          : state !== 'player_turn' && manager.state === state;
+      visuals.unblockInput = () => visuals.blockInput();
+      poolCanvas.unblockInput = () => visuals.blockInput();
+      visuals.blockInput();
+
+      // The game always hands a replayed turn back to the left player
+      rules.onOpponentTurnReplaying = () => {
+        rules.setCurrentPlayerByID(isLeftTurn() ? rightId : leftId);
+        rules.updatePlayerClassification();
+        rules._turnStateManager.clearTurn();
+      };
+
+      // Third-person texts instead of "You ..." / "Your turn"
+      rules.playerInTurn = () => false;
+      const showTurnMessage = poolCanvas.showTurnMessage.bind(poolCanvas);
+      poolCanvas.showTurnMessage = () => {
+        const right = gameInfo._rightPlayer;
+        const { name } = right;
+        right.name = rules.getCurrentPlayer().name;
+        showTurnMessage(false);
+        right.name = name;
+      };
+      const dispatchEvent = rules.dispatchEvent.bind(rules);
+      rules.dispatchEvent = (event, ...args) => {
+        // No "You are solids/stripes" animation
+        if (event.type === 'classificationChanged')
+          event._shouldAnimate = false;
+        return dispatchEvent(event, ...args);
+      };
+
+      // Own result screen instead of the "You win/lose" flow
+      rules.gameEndingAnimation = () => Promise.resolve();
+      manager.onGameEnded = leftWins => this.showResult(leftWins ? 1 : 2);
+
+      rules.addEventListener('ShotEvent.complete', () => {
+        // The game finishes handling the shot right after this event
+        setTimeout(() => {
+          this.replaying = false;
+          this.drain();
+        }, 0);
+      });
+    },
+
+    setTurn(seat) {
+      const { rules } = this.game;
+      const id = seat === 1 ? gameInfo.leftPlayerID : gameInfo.rightPlayerID;
+      if (rules.getCurrentPlayer().id !== id) rules.setCurrentPlayerByID(id);
+    },
+
+    // ------------------------------------------------------------------------
+    // Playback
+    // ------------------------------------------------------------------------
+    applySnapshot({ table, shot, cueBall }, turnElapsed) {
+      // No table yet: the players are still loading, the rack will come live
+      if (!table) return;
+      this.rack(table.seat, table.payload, turnElapsed);
+      if (table.id === GAME_MSG.SHOT_COMPLETE) {
+        const next = readOutcome(table.seat, table.payload.tableState);
+        if (next.won) {
+          this.showResult(next.seat);
+          return;
+        }
+        this.setTurn(next.seat);
+      }
+      [cueBall, shot].filter(Boolean).forEach(p => this.queue.push(p));
+      this.drain();
+    },
+
+    rack(seat, payload, elapsed = 0) {
+      // Solids/stripes in a table state are relative to the player who sent it
+      this.setTurn(seat);
+      this.emit(GAME_MSG.RACKUP, {
+        ...payload,
+        timestamp: Date.now() - elapsed,
+      });
+      this.game.visuals.updateUI();
+    },
+
+    drain() {
+      while (this.queue.length > 0 && !this.over) {
+        if (this.replaying) {
+          // Only the end of the shot being replayed may overtake the replay
+          const next = this.queue.findIndex(p =>
+            [GAME_MSG.SHOT, GAME_MSG.SHOT_COMPLETE].includes(p.id)
+          );
+          if (
+            this.replayCompleted ||
+            next < 0 ||
+            this.queue[next].id !== GAME_MSG.SHOT_COMPLETE
+          )
+            return;
+          this.play(this.queue.splice(next, 1)[0]);
+        } else {
+          // Fell behind (e.g. hidden tab): each shot carries the full table, so
+          // jump straight to the latest one
+          const lastShot = this.queue.map(p => p.id).lastIndexOf(GAME_MSG.SHOT);
+          if (lastShot > 0) this.queue.splice(0, lastShot);
+          this.play(this.queue.shift());
+        }
+      }
+    },
+
+    play({ seat, id, payload }) {
+      const { rules, visuals } = this.game;
+      const isTheirTurn =
+        rules.getCurrentPlayer().id ===
+        (seat === 1 ? gameInfo.leftPlayerID : gameInfo.rightPlayerID);
+
+      switch (id) {
+        case GAME_MSG.RACKUP:
+          this.rack(seat, payload);
+          break;
+        case GAME_MSG.SHOT:
+          this.setTurn(seat);
+          this.replaying = true;
+          this.replayCompleted = false;
+          this.emit(id, payload);
+          break;
+        case GAME_MSG.SHOT_COMPLETE:
+          this.replayCompleted = true;
+          this.emit(id, { ...payload, timestamp: Date.now() });
+          break;
+        case GAME_MSG.CUE:
+          if (!isTheirTurn) return;
+          if (seat === 1 && payload.cue) {
+            gameInfo.playerCue = gameInfo.getCueById(payload.cue);
+          }
+          this.emit(id, seat === 1 ? { ...payload, cue: undefined } : payload);
+          break;
+        case GAME_MSG.CUE_BALL:
+          if (isTheirTurn) this.emit(id, payload);
+          break;
+        case GAME_MSG.ENGLISH:
+          // Without a position it only toggles the player's spin popup
+          if (isTheirTurn && payload.x !== undefined) this.emit(id, payload);
+          break;
+        case GAME_MSG.QUIT:
+          visuals.blockInput();
+          this.showResult(3 - seat);
+          break;
+        default:
+          break;
+      }
+    },
+
+    showResult(winnerSeat) {
+      if (this.over) return;
+      this.over = true;
+      const { manager } = this.game;
+      manager.stopTimers();
+      activeSocket._removeF4TPlayerOverlays();
+
+      const winnerId = this.seats[winnerSeat - 1];
+      const result = document.createElement('div');
+      result.id = 'f4t-spectator-result';
+      const title = document.createElement('div');
+      title.textContent = '🏆 Winner';
+      const avatar = document.createElement('div');
+      avatar.className = 'f4t-avatar-box';
+      avatar.appendChild(
+        free4Talk.createClientIframe('avatar', winnerId, {
+          width: '88px',
+          height: '88px',
+        })
+      );
+      const name = document.createElement('div');
+      name.className = 'f4t-name-box';
+      const nameIframe = free4Talk.createClientIframe('name', winnerId, {
+        fontSize: '18px',
+        fontWeight: 'bold',
+        color: '#ffffff',
+        textAlign: 'center',
+      });
+      nameIframe.style.width = '100%';
+      name.appendChild(nameIframe);
+      result.append(title, avatar, name);
+      document.body.appendChild(result);
+      LobbyUI.showFloatingBar('Match Over');
+    },
+  };
+
+  // ==========================================================================
   // Free4Talk Event Listeners
   // ==========================================================================
   window.addEventListener('free4talk:me', e => {
@@ -843,6 +1300,8 @@ window.Free4Talk = function Free4Talk() {
       if (ownerId) {
         free4Talk.sendTcpMessage(ownerId, { _lobbySyncRequest: true });
       }
+    } else {
+      Spectator.restoreOwnerLobby();
     }
     if (activeSocket) {
       setTimeout(() => activeSocket._openConnection(), 0);
@@ -872,8 +1331,12 @@ window.Free4Talk = function Free4Talk() {
       LobbyController.handleMatchStart(data.seat1, data.seat2);
       return;
     }
+    if (data._spectate) {
+      Spectator.onMessage(String(from), data);
+      return;
+    }
     if (data._lobbyAbortMatch) {
-      if (APP_STATE.localMode === 'PLAYER') {
+      if (['PLAYER', 'SPECTATOR'].includes(APP_STATE.localMode)) {
         window.location.reload();
       } else {
         APP_STATE.lobby.inProgress = false;
@@ -973,9 +1436,18 @@ window.Free4Talk = function Free4Talk() {
         this.currentQueue = data.queue || 'alfa';
         this.opponentGamePlayerId = null;
         this._removeF4TPlayerOverlays();
+        if (APP_STATE.localMode === 'SPECTATOR') {
+          setTimeout(() => Spectator.onMatchmaking(), 50);
+          return;
+        }
         this._tryMatchmaking();
       } else if (data.type === 'post') {
+        if (APP_STATE.localMode === 'SPECTATOR') {
+          Spectator.answerGame(data);
+          return;
+        }
         if (APP_STATE.localMode !== 'PLAYER' || !this.opponentF4tId) return;
+        SpectatorRelay.push(APP_STATE.me.id, data);
 
         // Forward every game packet directly (including real 'ok' ACKs)
         const payload = { id: data.id, payload: data.payload };
@@ -1038,6 +1510,7 @@ window.Free4Talk = function Free4Talk() {
 
       if (String(fromId) !== this.opponentF4tId) return;
       if (!data.id || !this.opponentGamePlayerId) return;
+      SpectatorRelay.push(fromId, data);
 
       this._emitToGame({
         type: 'post',
@@ -1238,14 +1711,17 @@ window.Free4Talk = function Free4Talk() {
     };
 
     const injectProfiles = () => {
-      if (!activeSocket || !activeSocket.opponentF4tId || !APP_STATE.me.id)
-        return;
+      const isSpectator = APP_STATE.localMode === 'SPECTATOR';
+      if (!activeSocket || !APP_STATE.me.id) return;
+      if (!activeSocket.opponentF4tId && !isSpectator) return;
 
       const container = document.querySelector('.matching_players');
       if (!container) return;
 
-      const myId = String(APP_STATE.me.id);
-      const oppId = String(activeSocket.opponentF4tId);
+      const myId = isSpectator ? Spectator.seats[0] : String(APP_STATE.me.id);
+      const oppId = isSpectator
+        ? Spectator.seats[1]
+        : String(activeSocket.opponentF4tId);
 
       // Hide top-corner in-game HUD overlay while this screen is active
       activeSocket._removeF4TPlayerOverlays();
