@@ -173,6 +173,37 @@ window.Free4Talk = function Free4Talk() {
 
   let activeSocket = null;
 
+  const CUE_STORAGE_KEY = 'f4t-8-ball-pool-cue-settings';
+  const DEFAULT_CUE_SETTINGS = { force: 5, aim: 5, spin: 5 };
+  const CURRENT_SESSION_T =
+    new window.URLSearchParams(window.location.search).get('t') || '';
+
+  const loadSavedCueSettings = () => {
+    try {
+      const raw = window.localStorage.getItem(CUE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        // Only restore settings if the URL session token `t` matches
+        if (parsed && parsed.t === CURRENT_SESSION_T && parsed.settings) {
+          return { ...DEFAULT_CUE_SETTINGS, ...parsed.settings };
+        }
+      }
+    } catch (e) {}
+    return { ...DEFAULT_CUE_SETTINGS };
+  };
+
+  const saveCueSettings = settings => {
+    try {
+      window.localStorage.setItem(
+        CUE_STORAGE_KEY,
+        JSON.stringify({
+          t: CURRENT_SESSION_T,
+          settings: { ...DEFAULT_CUE_SETTINGS, ...settings },
+        })
+      );
+    } catch (e) {}
+  };
+
   const APP_STATE = {
     me: { id: '', role: '' },
     participantList: [],
@@ -181,12 +212,7 @@ window.Free4Talk = function Free4Talk() {
       seat1: null,
       seat2: null,
       inProgress: false,
-      // Default cue stats configuration (scale 0 - 10)
-      cueSettings: {
-        force: 5, // Max shot power
-        aim: 5, // Guideline length (Aim)
-        spin: 5, // Cue ball spin
-      },
+      cueSettings: loadSavedCueSettings(),
     },
     localMode: 'LOBBY', // 'LOBBY' | 'OFFLINE' | 'PLAYER' | 'SPECTATOR'
   };
@@ -975,7 +1001,11 @@ window.Free4Talk = function Free4Talk() {
         const saved = window.sessionStorage.getItem(this.OWNER_LOBBY_KEY);
         if (!saved) return;
         window.sessionStorage.removeItem(this.OWNER_LOBBY_KEY);
-        APP_STATE.lobby = JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        APP_STATE.lobby = {
+          ...parsed,
+          cueSettings: parsed.cueSettings || loadSavedCueSettings(),
+        };
         LobbyController.onParticipantsUpdated();
       } catch (e) {}
     },
@@ -1291,6 +1321,7 @@ window.Free4Talk = function Free4Talk() {
         if (APP_STATE.me.role !== 'OWNER') return;
         const val = Number(e.target.value);
         APP_STATE.lobby.cueSettings[stat] = val;
+        saveCueSettings(APP_STATE.lobby.cueSettings);
         document.getElementById(`f4t-val-${stat}`).textContent = String(val);
         LobbyController.broadcastLobbyState();
       });
@@ -1322,6 +1353,9 @@ window.Free4Talk = function Free4Talk() {
     }
     if (data._lobbySync && data.lobby) {
       APP_STATE.lobby = data.lobby;
+      if (data.lobby.cueSettings) {
+        saveCueSettings(data.lobby.cueSettings);
+      }
       if (APP_STATE.localMode === 'LOBBY') {
         LobbyUI.render();
       }
